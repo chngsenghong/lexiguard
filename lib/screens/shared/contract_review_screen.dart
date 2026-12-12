@@ -78,9 +78,11 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
     final url = Uri.parse(urlString);
     try {
       if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        if (!mounted) return;
         _showSnack('Unable to open document draft.');
       }
     } catch (e) {
+      if (!mounted) return;
       _showSnack('Error opening document: $e');
     }
   }
@@ -125,6 +127,7 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
         await Future<void>.delayed(const Duration(milliseconds: 1000));
       }
 
+      if (!mounted) return;
       setState(() {
         _isSigning = false;
         _success = true;
@@ -132,12 +135,14 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
 
       _successController.forward();
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isSigning = false);
       _showSnack('Signing failed: $e');
     }
   }
 
   void _showSnack(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message, style: GoogleFonts.inter(color: Colors.white)),

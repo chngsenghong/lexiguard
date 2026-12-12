@@ -420,57 +420,116 @@ exports.reviewVerificationRequest = onCall(
 );
 
 // The Secure Link Shortener
-exports.generateSecureShareLink = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError(
-      "unauthenticated",
-      "You must be logged in to generate a sharing link.",
-    );
-  }
+exports.generateSecureShareLink = onCall(
+  { invoker: "public" },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError(
+        "unauthenticated",
+        "You must be logged in to generate a sharing link.",
+      );
+    }
 
-  const { storagePath, expirationHours } = request.data || {};
+    const { storagePath, expirationHours } = request.data || {};
+    const normalizedPath = String(storagePath || "").trim();
+    const hours = Number(expirationHours);
 
-  if (!storagePath || !expirationHours) {
-    throw new HttpsError(
-      "invalid-argument",
-      "Both storagePath and expirationHours are required.",
-    );
-  }
+    if (!normalizedPath || normalizedPath.includes("..") || normalizedPath.startsWith("/")) {
+      throw new HttpsError(
+        "invalid-argument",
+        "A valid storagePath is required.",
+      );
+    }
 
-  try {
-    const bucket = getStorage().bucket();
-    const file = bucket.file(storagePath);
-    const expiresAt = Date.now() + expirationHours * 60 * 60 * 1000;
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 168) {
+      throw new HttpsError(
+        "invalid-argument",
+        "expirationHours must be a number between 1 and 168 (7 days).",
+      );
+    }
 
-    const [longUrl] = await file.getSignedUrl({
-      version: "v4",
-      action: "read",
-      expires: expiresAt,
-    });
-
-    const shortCode = Math.random().toString(36).substring(2, 8);
     const db = getFirestore();
+    const callerUid = request.auth.uid;
+    const segments = normalizedPath.split("/");
+    let authorized = false;
 
-    await db.collection("short_links").doc(shortCode).set({
-      longUrl: longUrl,
-      expiresAt: expiresAt,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    if (segments[0] === "vault" && segments.length >= 4) {
+      const ownerUid = segments[1];
+      const docId = segments[2];
+      if (callerUid === ownerUid) {
+        authorized = true;
+      } else {
+        const docSnap = await db.collection("vault_documents").doc(docId).get();
+        const allowed = docSnap.exists ? docSnap.data()?.allowedUserIds : null;
+        authorized = Array.isArray(allowed) && allowed.includes(callerUid);
+      }
+    } else if (segments[0] === "chat_attachments" && segments.length >= 3) {
+      const roomId = segments[1];
+      const roomSnap = await db.collection("chat_rooms").doc(roomId).get();
+      const participants = roomSnap.exists ? roomSnap.data()?.participants : null;
+      authorized = Array.isArray(participants) && participants.includes(callerUid);
+    } else if (segments[0] === "case_attachments" && segments.length >= 4) {
+      const clientUid = segments[1];
+      const caseId = segments[2];
+      if (callerUid === clientUid) {
+        authorized = true;
+      } else {
+        const caseSnap = await db.collection("cases").doc(caseId).get();
+        if (caseSnap.exists) {
+          const caseData = caseSnap.data() || {};
+          if (caseData.lawyerId === callerUid) {
+            authorized = true;
+          } else if (caseData.status === "pending") {
+            const userSnap = await db.collection("users").doc(callerUid).get();
+            authorized =
+              userSnap.exists &&
+              userSnap.data()?.verificationStatus === "auto_verified";
+          }
+        }
+      }
+    }
 
-    // IMPORTANT: Make sure this is your actual Cloud Function URL for the 'go'
-    // function!
-    const cleanUrl = `https://go-oi4h7xebta-uc.a.run.app/?id=${shortCode}`;
+    if (!authorized) {
+      throw new HttpsError(
+        "permission-denied",
+        "You do not have permission to share this file.",
+      );
+    }
 
-    return {
-      success: true,
-      url: cleanUrl,
-      expiresAt: expiresAt,
-    };
-  } catch (error) {
-    logger.error("Error generating signed URL:", error);
-    throw new HttpsError("internal", "Failed to generate secure link.");
-  }
-});
+    try {
+      const bucket = getStorage().bucket();
+      const file = bucket.file(normalizedPath);
+      const expiresAt = Date.now() + hours * 60 * 60 * 1000;
+
+      const [longUrl] = await file.getSignedUrl({
+        version: "v4",
+        action: "read",
+        expires: expiresAt,
+      });
+
+      const shortCode = Math.random().toString(36).substring(2, 8);
+
+      await db.collection("short_links").doc(shortCode).set({
+        longUrl: longUrl,
+        expiresAt: expiresAt,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      // IMPORTANT: Make sure this is your actual Cloud Function URL for the 'go'
+      // function!
+      const cleanUrl = `https://go-oi4h7xebta-uc.a.run.app/?id=${shortCode}`;
+
+      return {
+        success: true,
+        url: cleanUrl,
+        expiresAt: expiresAt,
+      };
+    } catch (error) {
+      logger.error("Error generating signed URL:", error);
+      throw new HttpsError("internal", "Failed to generate secure link.");
+    }
+  },
+);
 
 // The Public Redirect Traffic Cop
 exports.go = onRequest(async (req, res) => {

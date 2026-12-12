@@ -10,7 +10,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await dotenv.load(fileName: '.env');
-  } catch (_) {}
+  } catch (error) {
+    debugPrint('Failed to load .env: $error');
+  }
   await FirebaseInitializer.ensureInitialized();
   runApp(const MainApp());
 }

@@ -320,14 +320,24 @@ class VaultDocumentRepository {
             .ref(newStoragePath)
             .getDownloadURL();
 
-        // 7. Update Firestore with new download URL and new storage path
-        await _documents.doc(documentId).update({
+        // 7. Update Firestore with new download URL and storage path,
+        // preserving the original unsigned copy for auditability.
+        final updateData = <String, dynamic>{
           'contractStatus': 'signed',
           'signedAt': FieldValue.serverTimestamp(),
           'signaturePoints': signaturePoints,
           'downloadUrl': newDownloadUrl,
           'storagePath': newStoragePath,
-        });
+        };
+        if (docData['originalStoragePath'] == null &&
+            model.storagePath.isNotEmpty) {
+          updateData['originalStoragePath'] = model.storagePath;
+        }
+        if (docData['originalDownloadUrl'] == null &&
+            model.downloadUrl.isNotEmpty) {
+          updateData['originalDownloadUrl'] = model.downloadUrl;
+        }
+        await _documents.doc(documentId).update(updateData);
         return; // Early return on success
       } catch (e) {
         // Throw error so UI can display it

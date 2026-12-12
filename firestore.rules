@@ -14,7 +14,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.email == 'admin123@gmail.com';
+      // Prefer custom claim `admin: true`; keep legacy email fallback until claim is assigned.
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.email == 'admin123@gmail.com'
+      );
     }
 
     function isVerifiedLawyer() {
@@ -29,8 +33,18 @@ service cloud.firestore {
           (isSignedIn() &&
             resource.data.role == 'lawyer' &&
             resource.data.verificationStatus == 'auto_verified');
-      allow create: if isOwner(uid);
-      allow update: if isOwner(uid) || isReviewer() || isAdmin();
+      allow create: if isOwner(uid) &&
+          (!('verificationStatus' in request.resource.data) ||
+            request.resource.data.verificationStatus != 'auto_verified');
+      allow update: if isReviewer() || isAdmin() ||
+          (isOwner(uid) &&
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'verificationStatus',
+              'verificationBadgeVisible',
+              'verificationProvider',
+              'verificationConfidenceScore',
+              'role',
+            ]));
       allow delete: if false;
     }
 
@@ -262,8 +276,18 @@ service cloud.firestore {
           (resource.data.ownerUserId == request.auth.uid &&
               request.resource.data.ownerUserId == resource.data.ownerUserId) ||
           (resource.data.isContract == true &&
+              resource.data.contractStatus != 'signed' &&
               request.auth.uid in resource.data.allowedUserIds &&
-              request.resource.data.contractStatus == 'signed')
+              request.resource.data.contractStatus == 'signed' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'contractStatus',
+                'signedAt',
+                'signaturePoints',
+                'downloadUrl',
+                'storagePath',
+                'originalDownloadUrl',
+                'originalStoragePath',
+              ]))
       );
 
       allow delete: if isSignedIn() &&
@@ -279,7 +303,7 @@ service cloud.firestore {
       // resource == null when the doc doesn't exist; allow the get so callers
       // can check existence before creating (e.g. ensureRoom in ChatRepository).
       allow get: if isSignedIn() && (resource == null || request.auth.uid in resource.data.participants);
-      allow list: if isSignedIn();
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
 
       // Created atomically inside ConnectionRequestRepository.approveRequest.
       // Rules evaluate against the pre-transaction committed state, so the
