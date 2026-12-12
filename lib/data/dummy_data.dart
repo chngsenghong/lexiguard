@@ -118,6 +118,22 @@ class DummyData {
       createdAt: DateTime.now().subtract(const Duration(days: 14)),
       interestedLawyerIds: ['lawyer_1'],
     ),
+    CaseModel(
+      id: 'case_3',
+      clientId: 'client_1',
+      lawyerId: 'lawyer_1',
+      title: 'Sale & Purchase Agreement Review — Bangsar',
+      description:
+          'Completed legal review and amendment of sub-sale SPA for a '
+          'residential condominium unit in Bangsar, Kuala Lumpur.',
+      category: CaseCategory.property,
+      status: CaseStatus.closed,
+      urgency: CaseUrgency.low,
+      budgetRange: 'RM 200 - 400/hr',
+      progressPercent: 100.0,
+      createdAt: DateTime.now().subtract(const Duration(days: 60)),
+      interestedLawyerIds: ['lawyer_1'],
+    ),
   ];
 
   // ── Open cases (no lawyer assigned yet) ─────────────────────────────────
@@ -168,6 +184,38 @@ class DummyData {
       budgetRange: 'RM 100 - 200/hr',
       progressPercent: 0.0,
       createdAt: DateTime.now().subtract(const Duration(days: 3)),
+      interestedLawyerIds: [],
+    ),
+    CaseModel(
+      id: 'case_open_4',
+      clientId: 'client_2',
+      lawyerId: null,
+      title: 'Criminal Defense — Commercial Fraud Investigation',
+      description:
+          'Client received a police notice for questioning regarding an '
+          'alleged company invoice discrepancy. Seeking urgent representation.',
+      category: CaseCategory.criminal,
+      status: CaseStatus.pending,
+      urgency: CaseUrgency.high,
+      budgetRange: 'RM 600+/hr',
+      progressPercent: 0.0,
+      createdAt: DateTime.now().subtract(const Duration(hours: 3)),
+      interestedLawyerIds: ['lawyer_2'],
+    ),
+    CaseModel(
+      id: 'case_open_5',
+      clientId: 'client_1',
+      lawyerId: null,
+      title: 'PDPA Data Breach Notice — George Town, Penang',
+      description:
+          'Local e-commerce business seeks compliance advice after a '
+          'third-party vendor exposed customer email addresses.',
+      category: CaseCategory.other,
+      status: CaseStatus.pending,
+      urgency: CaseUrgency.medium,
+      budgetRange: 'RM 200 - 400/hr',
+      progressPercent: 0.0,
+      createdAt: DateTime.now().subtract(const Duration(days: 2)),
       interestedLawyerIds: [],
     ),
   ];
