@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -134,10 +135,32 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
       });
 
       _successController.forward();
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+      setState(() => _isSigning = false);
+      _showSnack(_friendlySigningError(e));
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSigning = false);
       _showSnack('Signing failed: $e');
+    }
+  }
+
+  String _friendlySigningError(FirebaseException e) {
+    switch (e.code) {
+      case 'permission-denied':
+      case 'unauthorized':
+        return 'You do not have permission to sign this contract.';
+      case 'not-found':
+      case 'object-not-found':
+        return 'The contract file could not be found. Please ask the lawyer to resend it.';
+      case 'unavailable':
+      case 'network-request-failed':
+        return 'Network unavailable. Please check your connection and try again.';
+      case 'unauthenticated':
+        return 'Your session expired. Please sign in again to sign this contract.';
+      default:
+        return 'Unable to sign contract (${e.code}). Please try again.';
     }
   }
 

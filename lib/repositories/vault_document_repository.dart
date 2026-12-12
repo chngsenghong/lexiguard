@@ -166,16 +166,23 @@ class VaultDocumentRepository {
     final docData = docSnapshot.data()!;
     final model = VaultDocumentModel.fromFirestore(docSnapshot);
 
+    final isPdf =
+        model.contentType == 'application/pdf' ||
+        model.fileName.toLowerCase().endsWith('.pdf');
+
     // 1. Download file bytes
     Uint8List? fileBytes;
     if (model.storagePath.isNotEmpty) {
       fileBytes = await _storage.ref(model.storagePath).getData();
     }
 
-    if (fileBytes != null &&
-        fileBytes.isNotEmpty &&
-        (model.contentType == 'application/pdf' ||
-            model.fileName.toLowerCase().endsWith('.pdf'))) {
+    if (isPdf && (fileBytes == null || fileBytes.isEmpty)) {
+      throw StateError(
+        'Could not download the PDF contract for signing. Please try again.',
+      );
+    }
+
+    if (fileBytes != null && fileBytes.isNotEmpty && isPdf) {
       try {
         // 2. Load PDF
         final PdfDocument document = PdfDocument(inputBytes: fileBytes);
@@ -339,6 +346,8 @@ class VaultDocumentRepository {
         }
         await _documents.doc(documentId).update(updateData);
         return; // Early return on success
+      } on FirebaseException {
+        rethrow;
       } catch (e) {
         // Throw error so UI can display it
         throw Exception("Error stamping PDF: $e");
