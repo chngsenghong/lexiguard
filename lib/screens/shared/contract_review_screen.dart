@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../models/vault_document_model.dart';
 import '../../repositories/vault_document_repository.dart';
 
@@ -22,10 +23,10 @@ class ContractReviewScreen extends StatefulWidget {
 
 class _ContractReviewScreenState extends State<ContractReviewScreen>
     with SingleTickerProviderStateMixin {
-  static const _navy = Color(0xFF0B2447);
-  static const _gold = Color(0xFFD4AF37);
-  static const _grey = Color(0xFF64748B);
-  static const _goldLight = Color(0xFFFFF9E6);
+  static const _navy = AppColors.navySecondary;
+  static const _gold = AppColors.gold;
+  static const _grey = AppColors.textMuted;
+  static const _goldLight = AppColors.goldLight;
 
   final VaultDocumentRepository _repository = VaultDocumentRepository();
 
@@ -95,16 +96,70 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
     });
   }
 
+  void _undoStroke() {
+    if (_points.isEmpty) return;
+    setState(() {
+      final lastStroke = _points.last.strokeIndex;
+      _points.removeWhere((p) => p.strokeIndex == lastStroke);
+      _currentStroke = _points.isEmpty ? 0 : _points.last.strokeIndex + 1;
+    });
+  }
+
+  Future<bool> _confirmDiscardIfNeeded() async {
+    final hasUnsavedWork =
+        !_success &&
+        !_isSigning &&
+        (_points.isNotEmpty || _agreeToTerms || _confirmSignature);
+    if (!hasUnsavedWork) return true;
+
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          'Discard signature?',
+          style: GoogleFonts.inter(
+            fontWeight: FontWeight.w700,
+            color: _navy,
+            fontSize: 16,
+          ),
+        ),
+        content: Text(
+          'You have not submitted this signed agreement yet. Leaving now will clear your signature and confirmations.',
+          style: GoogleFonts.inter(color: _grey, fontSize: 13, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text('Keep Editing', style: GoogleFonts.inter(color: _navy)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            child: Text('Discard', style: GoogleFonts.inter()),
+          ),
+        ],
+      ),
+    );
+    return discard ?? false;
+  }
+
   Future<void> _submitSignature() async {
     if (!_agreeToTerms || !_confirmSignature) {
       _showSnack(
         'Please complete and confirm the legal verification checkboxes.',
+        isWarning: true,
       );
       return;
     }
 
     if (_points.isEmpty) {
-      _showSnack('Please sign on the signature canvas before finalizing.');
+      _showSnack(
+        'Please sign on the signature canvas before finalizing.',
+        isWarning: true,
+      );
       return;
     }
 
@@ -164,12 +219,12 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
     }
   }
 
-  void _showSnack(String message) {
+  void _showSnack(String message, {bool isWarning = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message, style: GoogleFonts.inter(color: Colors.white)),
-        backgroundColor: const Color(0xFFEF4444),
+        backgroundColor: isWarning ? AppColors.warning : AppColors.danger,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -185,8 +240,22 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
 
     final isSigned = widget.contract.contractStatus == 'signed' || _success;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+    return PopScope(
+      canPop:
+          isSigned ||
+          (!_isSigning &&
+              _points.isEmpty &&
+              !_agreeToTerms &&
+              !_confirmSignature),
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _isSigning) return;
+        final shouldLeave = await _confirmDiscardIfNeeded();
+        if (shouldLeave && mounted && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: _navy,
         foregroundColor: Colors.white,
@@ -330,6 +399,7 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
           // Success Overlay Animation
           if (_success) _buildSuccessAnimationOverlay(),
         ],
+      ),
       ),
     );
   }
@@ -584,57 +654,97 @@ class _ContractReviewScreenState extends State<ContractReviewScreen>
       ),
       child: Stack(
         children: [
-          GestureDetector(
-            onPanStart: (details) {
-              setState(() {
-                _points.add(
-                  DrawPoint(
-                    offset: details.localPosition,
-                    strokeIndex: _currentStroke,
-                  ),
-                );
-              });
-            },
-            onPanUpdate: (details) {
-              setState(() {
-                _points.add(
-                  DrawPoint(
-                    offset: details.localPosition,
-                    strokeIndex: _currentStroke,
-                  ),
-                );
-              });
-            },
-            onPanEnd: (_) {
-              setState(() {
-                _currentStroke++;
-              });
-            },
-            child: CustomPaint(
-              painter: SignaturePainter(points: _points),
-              size: Size.infinite,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14.5),
+            child: Semantics(
+              label: 'Signature drawing canvas. Draw your signature inside this box.',
+              child: GestureDetector(
+                onPanStart: (details) {
+                  setState(() {
+                    _points.add(
+                      DrawPoint(
+                        offset: details.localPosition,
+                        strokeIndex: _currentStroke,
+                      ),
+                    );
+                  });
+                },
+                onPanUpdate: (details) {
+                  setState(() {
+                    _points.add(
+                      DrawPoint(
+                        offset: details.localPosition,
+                        strokeIndex: _currentStroke,
+                      ),
+                    );
+                  });
+                },
+                onPanEnd: (_) {
+                  setState(() {
+                    _currentStroke++;
+                  });
+                },
+                child: CustomPaint(
+                  painter: SignaturePainter(points: _points),
+                  size: Size.infinite,
+                ),
+              ),
             ),
           ),
           Positioned(
             bottom: 8,
             right: 8,
-            child: TextButton.icon(
-              onPressed: _clearCanvas,
-              icon: const Icon(Icons.clear, size: 14, color: Color(0xFFEF4444)),
-              label: Text(
-                'Clear Canvas',
-                style: GoogleFonts.inter(
-                  color: const Color(0xFFEF4444),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton.icon(
+                  onPressed: _points.isEmpty ? null : _undoStroke,
+                  icon: Icon(
+                    Icons.undo_rounded,
+                    size: 14,
+                    color: _points.isEmpty ? _grey : _navy,
+                  ),
+                  label: Text(
+                    'Undo',
+                    style: GoogleFonts.inter(
+                      color: _points.isEmpty ? _grey : _navy,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    backgroundColor: const Color(0xFFF1F5F9),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
                 ),
-              ),
-              style: TextButton.styleFrom(
-                backgroundColor: const Color(0xFFFEF2F2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                const SizedBox(width: 6),
+                TextButton.icon(
+                  onPressed: _points.isEmpty ? null : _clearCanvas,
+                  icon: Icon(
+                    Icons.clear,
+                    size: 14,
+                    color: _points.isEmpty ? _grey : AppColors.danger,
+                  ),
+                  label: Text(
+                    'Clear',
+                    style: GoogleFonts.inter(
+                      color: _points.isEmpty ? _grey : AppColors.danger,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    backgroundColor: _points.isEmpty
+                        ? const Color(0xFFF1F5F9)
+                        : AppColors.dangerSurface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],

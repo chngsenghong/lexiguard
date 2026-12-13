@@ -1,7 +1,9 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../models/user_model.dart';
 import '../../models/vault_document_model.dart';
 import '../../repositories/vault_document_repository.dart';
@@ -23,13 +25,14 @@ class ClientSignatureScreen extends StatefulWidget {
 
 class _ClientSignatureScreenState extends State<ClientSignatureScreen>
     with SingleTickerProviderStateMixin {
-  static const _navy = Color(0xFF0B2447);
-  static const _gold = Color(0xFFD4AF37);
-  static const _goldLight = Color(0xFFFFF9E6);
-  static const _grey = Color(0xFF64748B);
+  static const _navy = AppColors.navySecondary;
+  static const _gold = AppColors.gold;
+  static const _goldLight = AppColors.goldLight;
+  static const _grey = AppColors.textMuted;
 
   late final VaultDocumentRepository _repository;
   late TabController _tabController;
+  int _streamAttempt = 0;
 
   @override
   void initState() {
@@ -48,11 +51,27 @@ class _ClientSignatureScreenState extends State<ClientSignatureScreen>
     return _repository.streamContractsForUser(userId: widget.clientUser.id);
   }
 
+  String _friendlyLoadError(Object? error) {
+    if (error is FirebaseException) {
+      switch (error.code) {
+        case 'permission-denied':
+          return 'You do not have permission to view these agreements.';
+        case 'unavailable':
+        case 'network-request-failed':
+          return 'Network unavailable. Check your connection and try again.';
+        case 'unauthenticated':
+          return 'Your session expired. Please sign in again.';
+      }
+    }
+    return 'Something went wrong while loading your agreements. Please try again.';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppColors.background,
       body: StreamBuilder<List<VaultDocumentModel>>(
+        key: ValueKey(_streamAttempt),
         stream: _getContractsStream(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -68,12 +87,12 @@ class _ClientSignatureScreenState extends State<ClientSignatureScreen>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: const BoxDecoration(
-                        color: Color(0xFFFEF2F2),
+                        color: AppColors.dangerSurface,
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
                         Icons.error_outline_rounded,
-                        color: Color(0xFFEF4444),
+                        color: AppColors.danger,
                         size: 32,
                       ),
                     ),
@@ -88,13 +107,30 @@ class _ClientSignatureScreenState extends State<ClientSignatureScreen>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '${snapshot.error}',
+                      _friendlyLoadError(snapshot.error),
                       style: GoogleFonts.inter(
                         color: _grey,
-                        fontSize: 12,
+                        fontSize: 13,
                         height: 1.4,
                       ),
                       textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton.icon(
+                      onPressed: () => setState(() => _streamAttempt++),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(
+                        'Try Again',
+                        style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _navy,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(140, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
                     ),
                   ],
                 ),
